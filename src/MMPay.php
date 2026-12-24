@@ -4,7 +4,6 @@ namespace MMPay;
 
 use GuzzleHttp\Client;
 use GuzzleHttp\Exception\GuzzleException;
-use GuzzleHttp\Exception\RequestException;
 
 class MMPay
 {
@@ -40,6 +39,17 @@ class MMPay
     {
         // Must match JavaScript's JSON.stringify byte for byte: the server signs that form.
         return json_encode($data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_LINE_TERMINATORS);
+    }
+
+    private function toException(GuzzleException $e): \Exception
+    {
+        $msg = $e->getMessage();
+        // Connection errors have no response, and Guzzle 8 has no hasResponse()
+        $response = method_exists($e, 'getResponse') ? $e->getResponse() : null;
+        if ($response !== null) {
+            $msg .= " Details: " . (string) $response->getBody();
+        }
+        return new \Exception($msg);
     }
 
     private function getNonce(): string
@@ -88,11 +98,7 @@ class MMPay
             return json_decode($response->getBody(), true);
 
         } catch (GuzzleException $e) {
-            $msg = $e->getMessage();
-            if ($e instanceof RequestException && $e->hasResponse()) {
-                $msg .= " Details: " . (string) $e->getResponse()->getBody();
-            }
-            throw new \Exception($msg);
+            throw $this->toException($e);
         }
     }
 
@@ -143,11 +149,7 @@ class MMPay
             return json_decode($response->getBody(), true);
 
         } catch (GuzzleException $e) {
-            $msg = $e->getMessage();
-            if ($e instanceof RequestException && $e->hasResponse()) {
-                $msg .= " Details: " . (string) $e->getResponse()->getBody();
-            }
-            throw new \Exception($msg);
+            throw $this->toException($e);
         }
     }
 
@@ -184,11 +186,7 @@ class MMPay
             return json_decode($response->getBody(), true);
 
         } catch (GuzzleException $e) {
-            $msg = $e->getMessage();
-            if ($e instanceof RequestException && $e->hasResponse()) {
-                $msg .= " Details: " . (string) $e->getResponse()->getBody();
-            }
-            throw new \Exception($msg);
+            throw $this->toException($e);
         }
     }
 
@@ -225,11 +223,7 @@ class MMPay
             return json_decode($response->getBody(), true);
 
         } catch (GuzzleException $e) {
-            $msg = $e->getMessage();
-            if ($e instanceof RequestException && $e->hasResponse()) {
-                $msg .= " Details: " . (string) $e->getResponse()->getBody();
-            }
-            throw new \Exception($msg);
+            throw $this->toException($e);
         }
     }
 

@@ -249,65 +249,145 @@ Body
 | **callbackUrl**       | `string` | No | Optional URL to receive webhooks or updates. |
 | **customMessage**     | `string` | No | User provided custom message |
 
-**Example Implementation With Laravel**
+**Implementation With Laravel**
 
-In Laravel, you should use the `Request` object to fetch headers and the raw content.
+```ini
+# .env
+MMPAY_APP_ID=MMxxxxxxx
+MMPAY_PUBLISHABLE_KEY=pk_test_abcxxxxx
+MMPAY_SECRET_KEY=sk_test_abcxxxxx
+MMPAY_API_URL=https://xxx.myanmyanpay.com
+MMPAY_VERIFY_TOKEN=your_own_verify_token
+```
 
 ```php
+// config/services.php
+'mmpay' => [
+    'app_id'          => env('MMPAY_APP_ID'),
+    'publishable_key' => env('MMPAY_PUBLISHABLE_KEY'),
+    'secret_key'      => env('MMPAY_SECRET_KEY'),
+    'api_url'         => env('MMPAY_API_URL'),
+    'verify_token'    => env('MMPAY_VERIFY_TOKEN'),
+],
+```
+
+```php
+<?php
+// app/Providers/AppServiceProvider.php
+
+namespace App\Providers;
+
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\ServiceProvider;
+use MMPay\MMPay;
+
+class AppServiceProvider extends ServiceProvider
+{
+    public function register(): void
+    {
+        $this->app->singleton(MMPay::class, function () {
+            $mmpay = new MMPay([
+                'appId'          => config('services.mmpay.app_id'),
+                'publishableKey' => config('services.mmpay.publishable_key'),
+                'secretKey'      => config('services.mmpay.secret_key'),
+                'apiBaseUrl'     => config('services.mmpay.api_url'),
+            ]);
+
+            return $mmpay
+                ->onTxCreate(fn ($tx) => Log::info('Created: ' . $tx['orderId']))
+                ->onTxSuccess(function ($tx) {
+                    // Update your database order status here
+                    Log::info('Success: ' . $tx['orderId']);
+                })
+                ->onTxFail(fn ($tx) => Log::info('Failed: ' . $tx['orderId']))
+                ->onTxRefund(fn ($tx) => Log::info('Refunded: ' . $tx['orderId']))
+                ->onTxCancel(fn ($tx) => Log::info('Cancelled: ' . $tx['orderId']))
+                ->onTxExpire(fn ($tx) => Log::info('Expired: ' . $tx['orderId']))
+                ->onHeartbeat(fn ($tx) => Log::info('Already sent event coming in again: ' . $tx['orderId']))
+                ->on('error', fn ($e) => Log::error('MMPay webhook: ' . $e->getMessage()));
+        });
+    }
+}
+```
+
+```php
+<?php
+// app/Http/Controllers/PaymentController.php
+
+namespace App\Http\Controllers;
+
+use MMPay\MMPay;
+
+class PaymentController extends Controller
+{
+    public function store(MMPay $mmpay, string $order)
+    {
+        $payment = $mmpay->pay([
+            'orderId' => $order,
+            'amount'  => 5000, // Read the amount from your database, never from the browser
+        ]);
+
+        return response()->json(['qr' => $payment['qr']]);
+    }
+}
+```
+
+```php
+<?php
+// app/Http/Controllers/MMPayWebhookController.php
+
 namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
 use MMPay\MMPay;
 
-class PaymentWebhookController extends Controller
+class MMPayWebhookController extends Controller
 {
-    public function handle(Request $request)
+    // Receives payment events
+    public function handle(Request $request, MMPay $mmpay)
     {
-        $mmpayx = new MMPay([
-            'appId' => config('services.mmpay.app_id'),
-            'publishableKey' => config('services.mmpay.publish_key'),
-            'secretKey' => config('services.mmpay.secret_key'),
-            'apiBaseUrl' => 'https://api.myanmyanpay.com'
-        ]);
+        $mmpay->listen(
+            $request->getContent(),
+            (string) $request->header('X-Mmpay-Nonce'),
+            (string) $request->header('X-Mmpay-Signature')
+        );
 
-        $mmpayx->onTxCreate(function ($tx) {
-            \Log::info("Payment Created for order: " . $tx['orderId']);
-            // Verify Source of truth here if you are using browser mmpayx showPaymentModal()
-        });
+        return response()->json(['received' => true]);
+    }
 
-        // Attach listeners
-        $mmpayx->onTxSuccess(function ($tx) {
-            // Update your database order status here
-            \Log::info("Payment Successful for order: " . $tx['orderId']);
-        });
+    // Answers the console's "Verify and save" check, see section 7
+    public function verify(Request $request, MMPay $mmpay)
+    {
+        $challenge = $mmpay->verifyWebhook($request->query(), (string) config('services.mmpay.verify_token'));
 
-        $mmpayx->onTxFail(function ($tx) {
-            \Log::error("Payment Failed for order: " . $tx['orderId']);
-        });
+        if ($challenge === null) {
+            return response('Forbidden', 403);
+        }
 
-        $mmpayx->onTxCancel(function ($tx) {
-            \Log::info("Payment Cancelled for order: " . $tx['orderId']);
-        });
-
-        $mmpayx->onTxExpire(function ($tx) {
-            \Log::info("Payment Expired for order: " . $tx['orderId']);
-        });
-
-        $mmpayx->onHeartbeat(function ($tx) {
-            \Log::info("Already Sent Event Coming in Again: " . $tx['orderId']);
-        });
-
-        // Get headers and raw body
-        $nonce = $request->header('X-Mmpay-Nonce');
-        $signature = $request->header('X-Mmpay-Signature');
-        $payload = $request->getContent();
-
-        // Listen triggers the events
-        $mmpayx->listen($payload, $nonce, $signature);
-
-        return response()->json(['received' => true], 200);
+        return response($challenge, 200)->header('Content-Type', 'text/plain');
     }
 }
+```
+
+```php
+<?php
+// routes/web.php
+
+use App\Http\Controllers\MMPayWebhookController;
+use App\Http\Controllers\PaymentController;
+use Illuminate\Support\Facades\Route;
+
+Route::post('/orders/{order}/pay', [PaymentController::class, 'store']);
+Route::get('/webhooks/mmpay', [MMPayWebhookController::class, 'verify']);
+Route::post('/webhooks/mmpay', [MMPayWebhookController::class, 'handle']);
+```
+
+MMPay cannot send a CSRF token, so exclude the webhook in `bootstrap/app.php`:
+
+```php
+->withMiddleware(function (Middleware $middleware): void {
+    $middleware->validateCsrfTokens(except: ['webhooks/mmpay']);
+})
 ```
 
 ---
@@ -340,21 +420,12 @@ verifyWebhook(array $query, string $verifyToken): ?string
 
 It returns the challenge when the request is valid, and `null` when it is not. It throws if `$verifyToken` is empty.
 
-**Implementation**
+**Implementation With Laravel**
 
 ```php
-// PaymentWebhookController, with a GET route on the same path as your POST webhook.
-// Add 'verify_token' => env('MMPAY_VERIFY_TOKEN') to services.mmpay in config/services.php.
-public function verify(Request $request)
+public function verify(Request $request, MMPay $mmpay)
 {
-    $mmpayx = new MMPay([
-        'appId' => config('services.mmpay.app_id'),
-        'publishableKey' => config('services.mmpay.publish_key'),
-        'secretKey' => config('services.mmpay.secret_key'),
-        'apiBaseUrl' => 'https://api.myanmyanpay.com'
-    ]);
-
-    $challenge = $mmpayx->verifyWebhook($request->query(), config('services.mmpay.verify_token'));
+    $challenge = $mmpay->verifyWebhook($request->query(), (string) config('services.mmpay.verify_token'));
 
     if ($challenge === null) {
         return response('Forbidden', 403);

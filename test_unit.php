@@ -40,3 +40,11 @@ try { $sdk->verifyWebhook($query, ''); check('empty token throws', false, true);
 
 // A server that is down must raise \Exception, not a fatal error
 try { $sdk->get(['orderId' => 'A']); check('connection error throws', false, true); } catch (\Exception $e) { check('connection error throws', true, true); }
+
+// The API's error answer must reach the caller
+$answer = new \GuzzleHttp\Psr7\Response(403, [], '{"mmpayErrorCode":"KA0003"}');
+$client = new \GuzzleHttp\Client(['handler' => \GuzzleHttp\HandlerStack::create(new \GuzzleHttp\Handler\MockHandler([$answer]))]);
+$property = new ReflectionProperty($sdk, 'client');
+if (PHP_VERSION_ID < 80100) { $property->setAccessible(true); }
+$property->setValue($sdk, $client);
+try { $sdk->get(['orderId' => 'A']); check('API error throws', false, true); } catch (\Exception $e) { check('API error throws', strpos($e->getMessage(), 'Details: {"mmpayErrorCode":"KA0003"}') !== false, true); }
