@@ -28,7 +28,7 @@ $options = [
     'appId'          => 'YOUR_APP_ID',
     'publishableKey' => 'YOUR_PUBLISHABLE_KEY',
     'secretKey'      => 'YOUR_SECRET_KEY',
-    'apiBaseUrl'     => '[https://api.mmpay.com](https://api.mmpay.com)'
+    'apiBaseUrl'     => 'https://xxx.myanmyanpay.com'
 ];
 
 $mmpayx = new MMPay($options);
@@ -62,8 +62,7 @@ try {
     $payload = [
         'orderId'       => 'ORD-SANDBOX-001',
         'amount'        => 5000,
-        'currency'      => 'MMK',
-        'callbackUrl'   => '[https://yoursite.com/webhook/mmpay](https://yoursite.com/webhook/mmpay)',
+        'callbackUrl'   => 'https://yoursite.com/webhook/mmpay',
         'customMessage' => 'Thank you for shopping with us!', // Optional
         'items'         => [
             [
@@ -135,10 +134,7 @@ try {
         'orderId'     => 'ORD-LIVE-888'
     ];
     $response = $mmpayx->get($payload);
-    if (isset($response['url'])) {
-        header('Location: ' . $response['url']);
-        exit;
-    }
+    print_r($response);
 } catch (Exception $e) {
     echo "Error: " . $e->getMessage();
 }
@@ -192,10 +188,7 @@ try {
         'orderId'     => 'ORD-LIVE-888'
     ];
     $response = $mmpayx->cancel($payload);
-    if (isset($response['url'])) {
-        header('Location: ' . $response['url']);
-        exit;
-    }
+    print_r($response);
 } catch (Exception $e) {
     echo "Error: " . $e->getMessage();
 }
@@ -319,13 +312,67 @@ class PaymentWebhookController extends Controller
 
 ---
 
-## ⚠️ 7. Error Handling
+## ✅ 7. Verifying Your Webhook (Going Live)
 
-The mmpayx throws standard PHP `\Exception` when errors occur (e.g., network issues, API validation errors, or handshake failures).
+Needs version 1.1.0 or later.
+
+Your production keys go live once your production callback URL is verified in the developer console.
+
+1. Choose a verify token (8 to 128 characters) and set it on your server, for example as `MMPAY_VERIFY_TOKEN`.
+2. Add a `GET` handler on the same path as your `POST` webhook, and deploy it.
+3. In the console, open your application, go to **Go live**, enter the callback URL and the same token, and press **Verify and save**.
+
+MMPay then sends a `GET` request to your callback URL with these query parameters:
+
+| Parameter | Description |
+| :--- | :--- |
+| **`mmpay_mode`** | Always `subscribe` |
+| **`mmpay_verify_token`** | The verify token you entered in the console |
+| **`mmpay_challenge`** | A random string that you must send back |
+
+Answer with status `200` and the challenge as plain text within 10 seconds. The URL must be public and use `https`. Redirects are not followed.
+
+**Method Signature**
+
+```php
+verifyWebhook(array $query, string $verifyToken): ?string
+```
+
+It returns the challenge when the request is valid, and `null` when it is not. It throws if `$verifyToken` is empty.
+
+**Implementation**
+
+```php
+// PaymentWebhookController, with a GET route on the same path as your POST webhook.
+// Add 'verify_token' => env('MMPAY_VERIFY_TOKEN') to services.mmpay in config/services.php.
+public function verify(Request $request)
+{
+    $mmpayx = new MMPay([
+        'appId' => config('services.mmpay.app_id'),
+        'publishableKey' => config('services.mmpay.publish_key'),
+        'secretKey' => config('services.mmpay.secret_key'),
+        'apiBaseUrl' => 'https://api.myanmyanpay.com'
+    ]);
+
+    $challenge = $mmpayx->verifyWebhook($request->query(), config('services.mmpay.verify_token'));
+
+    if ($challenge === null) {
+        return response('Forbidden', 403);
+    }
+
+    return response($challenge, 200)->header('Content-Type', 'text/plain');
+}
+```
+
+---
+
+## ⚠️ 8. Error Handling
+
+The SDK throws standard PHP `\Exception` when errors occur (e.g., network issues, API validation errors, or handshake failures).
 
 ```php
 try {
-    $sdk->pay($params);
+    $mmpayx->pay($payload);
 } catch (\Exception $e) {
     // Log the error for debugging
     error_log($e->getMessage());
@@ -337,7 +384,7 @@ try {
 
 ---
 
-## ⚠️ 8. Error Codes
+## ⚠️ 9. Error Codes
 
 **HMac Layer (SERVER Side)**
 

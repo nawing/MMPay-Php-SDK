@@ -4,6 +4,7 @@ namespace MMPay;
 
 use GuzzleHttp\Client;
 use GuzzleHttp\Exception\GuzzleException;
+use GuzzleHttp\Exception\RequestException;
 
 class MMPay
 {
@@ -13,7 +14,6 @@ class MMPay
     private $apiBaseUrl;
     private $isSandbox;
     private $client;
-    private $btoken;
     private $listeners = [];
 
     public function __construct(array $options)
@@ -38,7 +38,8 @@ class MMPay
 
     private function jsonStringify($data): string
     {
-        return json_encode($data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        // Must match JavaScript's JSON.stringify byte for byte: the server signs that form.
+        return json_encode($data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_LINE_TERMINATORS);
     }
 
     private function getNonce(): string
@@ -84,15 +85,11 @@ class MMPay
                 'body' => $bodyString
             ]);
 
-            $data = json_decode($response->getBody(), true);
-            if (isset($data['token'])) {
-                $this->btoken = $data['token'];
-            }
-            return $data;
+            return json_decode($response->getBody(), true);
 
         } catch (GuzzleException $e) {
             $msg = $e->getMessage();
-            if ($e->hasResponse()) {
+            if ($e instanceof RequestException && $e->hasResponse()) {
                 $msg .= " Details: " . (string) $e->getResponse()->getBody();
             }
             throw new \Exception($msg);
@@ -109,7 +106,7 @@ class MMPay
         $xpayload['appId']   = $this->appId;
         $xpayload['nonce']   = $nonce;
         $xpayload['amount']  = $params['amount'];
-        $xpayload['orderId'] = $params['orderId'];
+        $xpayload['orderId'] = (string) $params['orderId'];
 
         if (isset($params['callbackUrl'])) {
             $xpayload['callbackUrl'] = $params['callbackUrl'];
@@ -126,7 +123,7 @@ class MMPay
         $bodyString = $this->jsonStringify($xpayload);
         $signature = $this->generateSignature($bodyString, $nonce);
 
-        $this->handShake([
+        $handshake = $this->handShake([
             'orderId' => (string) $xpayload['orderId'], 
             'nonce'   => (string) $xpayload['nonce']
         ]);
@@ -135,7 +132,7 @@ class MMPay
             $response = $this->client->post($endpoint, [
                 'headers' => [
                     'Authorization'     => 'Bearer ' . $this->publishableKey,
-                    'X-Mmpay-Btoken'    => $this->btoken,
+                    'X-Mmpay-Btoken'    => $handshake['token'] ?? '',
                     'X-Mmpay-Nonce'     => $nonce,
                     'X-Mmpay-Signature' => $signature,
                     'Content-Type'      => 'application/json',
@@ -147,7 +144,7 @@ class MMPay
 
         } catch (GuzzleException $e) {
             $msg = $e->getMessage();
-            if ($e->hasResponse()) {
+            if ($e instanceof RequestException && $e->hasResponse()) {
                 $msg .= " Details: " . (string) $e->getResponse()->getBody();
             }
             throw new \Exception($msg);
@@ -161,13 +158,13 @@ class MMPay
         $nonce = $this->getNonce();
 
         $xpayload = [];
-        $xpayload['orderId'] = $params['orderId'];
+        $xpayload['orderId'] = (string) $params['orderId'];
         $xpayload['nonce']   = $nonce;
 
         $bodyString = $this->jsonStringify($xpayload);
         $signature = $this->generateSignature($bodyString, $nonce);
 
-        $this->handShake([
+        $handshake = $this->handShake([
             'orderId' => (string) $xpayload['orderId'], 
             'nonce'   => (string) $xpayload['nonce']
         ]);
@@ -176,7 +173,7 @@ class MMPay
             $response = $this->client->post($endpoint, [
                 'headers' => [
                     'Authorization'     => 'Bearer ' . $this->publishableKey,
-                    'X-Mmpay-Btoken'    => $this->btoken,
+                    'X-Mmpay-Btoken'    => $handshake['token'] ?? '',
                     'X-Mmpay-Nonce'     => $nonce,
                     'X-Mmpay-Signature' => $signature,
                     'Content-Type'      => 'application/json',
@@ -188,7 +185,7 @@ class MMPay
 
         } catch (GuzzleException $e) {
             $msg = $e->getMessage();
-            if ($e->hasResponse()) {
+            if ($e instanceof RequestException && $e->hasResponse()) {
                 $msg .= " Details: " . (string) $e->getResponse()->getBody();
             }
             throw new \Exception($msg);
@@ -202,13 +199,13 @@ class MMPay
         $nonce = $this->getNonce();
 
         $xpayload = [];
-        $xpayload['orderId'] = $params['orderId'];
+        $xpayload['orderId'] = (string) $params['orderId'];
         $xpayload['nonce']   = $nonce;
 
         $bodyString = $this->jsonStringify($xpayload);
         $signature = $this->generateSignature($bodyString, $nonce);
 
-        $this->handShake([
+        $handshake = $this->handShake([
             'orderId' => (string) $xpayload['orderId'], 
             'nonce'   => (string) $xpayload['nonce']
         ]);
@@ -217,7 +214,7 @@ class MMPay
             $response = $this->client->post($endpoint, [
                 'headers' => [
                     'Authorization'     => 'Bearer ' . $this->publishableKey,
-                    'X-Mmpay-Btoken'    => $this->btoken,
+                    'X-Mmpay-Btoken'    => $handshake['token'] ?? '',
                     'X-Mmpay-Nonce'     => $nonce,
                     'X-Mmpay-Signature' => $signature,
                     'Content-Type'      => 'application/json',
@@ -229,7 +226,7 @@ class MMPay
 
         } catch (GuzzleException $e) {
             $msg = $e->getMessage();
-            if ($e->hasResponse()) {
+            if ($e instanceof RequestException && $e->hasResponse()) {
                 $msg .= " Details: " . (string) $e->getResponse()->getBody();
             }
             throw new \Exception($msg);
@@ -246,6 +243,27 @@ class MMPay
         $generatedSignature = hash_hmac('sha256', $stringToSign, $this->secretKey);
 
         return hash_equals($generatedSignature, $expectedSignature);
+    }
+
+    /**
+     * Answers the GET request MMPay sends to your callback URL when you press "Verify and save"
+     * in the developer console. Returns the challenge to send back as plain text with status 200,
+     * or null when the request is not a valid verification: answer 403 then.
+     */
+    public function verifyWebhook(array $query, string $verifyToken): ?string
+    {
+        if ($verifyToken === '') {
+            throw new \InvalidArgumentException('Webhook verification failed: Missing verify token.');
+        }
+
+        $token = $query['mmpay_verify_token'] ?? null;
+        $challenge = $query['mmpay_challenge'] ?? null;
+
+        if (($query['mmpay_mode'] ?? null) !== 'subscribe' || !is_string($token) || !is_string($challenge) || $challenge === '') {
+            return null;
+        }
+
+        return hash_equals($verifyToken, $token) ? $challenge : null;
     }
 
     public function listen(string $payload, string $nonce, string $expectedSignature): self

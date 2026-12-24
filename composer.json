@@ -1,6 +1,6 @@
 {
     "name": "myanmyanpay/mmpay-php-sdk",
-    "version": "1.0.4",
+    "version": "1.1.0",
     "description": "PHP One Time MMQR generation and Payment integration software developement kit created by MyanMyanPay Team",
     "license": "MIT",
     "type": "library",
