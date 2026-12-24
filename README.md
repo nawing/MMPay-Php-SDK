@@ -28,7 +28,7 @@ $options = [
     'appId'          => 'YOUR_APP_ID',
     'publishableKey' => 'YOUR_PUBLISHABLE_KEY',
     'secretKey'      => 'YOUR_SECRET_KEY',
-    'apiBaseUrl'     => 'https://xxx.myanmyanpay.com'
+    'apiBaseUrl'     => 'https://ezapi.myanmyanpay.com'
 ];
 
 $mmpayx = new MMPay($options);
@@ -256,7 +256,7 @@ Body
 MMPAY_APP_ID=MMxxxxxxx
 MMPAY_PUBLISHABLE_KEY=pk_test_abcxxxxx
 MMPAY_SECRET_KEY=sk_test_abcxxxxx
-MMPAY_API_URL=https://xxx.myanmyanpay.com
+MMPAY_API_URL=https://ezapi.myanmyanpay.com
 MMPAY_VERIFY_TOKEN=your_own_verify_token
 ```
 
